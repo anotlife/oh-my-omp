@@ -1,0 +1,15 @@
+oh-my-omp
+=========
+
+This project adapts the ultrawork prompts and workflow from oh-my-openagent
+(https://github.com/code-yeongyu/oh-my-openagent), licensed under the
+Sustainable Use License 1.0 (see LICENSE.md).
+
+Upstream source: packages/prompts-core/prompts/ultrawork/default.md and planner.md
+Upstream commit: a32410a5ddd3e20312fba2e1cf9577fb4c65a728
+
+Modified for oh-my-pi (OMP): task delegation syntax, agent names, goal/plan mode
+control, browser/manual-QA instructions, and persistence were adapted. The
+ultrawork banner and the bulk of the prompt text are preserved.
+
+This project is not affiliated with or endorsed by the oh-my-openagent authors.
