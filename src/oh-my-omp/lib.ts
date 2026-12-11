@@ -3,8 +3,8 @@
 export const CUSTOM_TYPE = "oh-my-omp.ultrawork";
 export const POLICY_TYPE = "oh-my-omp.ultrawork.policy";
 
-/** Copied from omo `keyword-detector/constants.ts`; `ulw-plan` and `ulw-research` are skill names, not triggers. */
-export const ULTRAWORK_PATTERN = /\b(?:ultrawork|ulw(?!-\w))\b/i;
+/** Prefix-only trigger; `ulw-plan`/`ultrawork-mode` are names, and prose mentions must not activate. */
+export const ULTRAWORK_PATTERN = /^\s*(?:ultrawork|ulw)(?!-[\w])\b/i;
 
 const CODE_BLOCK_PATTERN = /```[\s\S]*?```/g;
 const INLINE_CODE_PATTERN = /`[^`]+`/g;

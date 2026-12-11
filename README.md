@@ -7,7 +7,7 @@ tools, plan/goal modes, and extension API.
 
 Included:
 
-- keyword trigger: `ultrawork` / `ulw`
+- prefix trigger: a message starting with `ultrawork` / `ulw`
 - `/ulw on|off|status|run <task>`
 - automatic entry into OMP plan mode (interactive TUI)
 - session-persistent state across resume, branch, and compaction
@@ -45,7 +45,7 @@ Manual install target:
 
 | Input | Effect |
 |---|---|
-| `ultrawork <task>` / `ulw <task>` | Activates ultrawork, enters plan mode, strips the keyword, sends `<task>` |
+| `ultrawork <task>` / `ulw <task>` (message must start with the keyword) | Activates ultrawork, enters plan mode, strips the keyword, sends `<task>` |
 | `/ulw on` | Activates without a task |
 | `/ulw run <task>` | Activates and sends the task |
 | `/ulw status` | Shows ultrawork/plan/goal/loop state |

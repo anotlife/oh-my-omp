@@ -71,10 +71,13 @@ function fakeContext(
 }
 
 describe("detector", () => {
-	test("matches real prompt keywords", () => {
+	test("matches only a leading keyword", () => {
 		expect(detectUltrawork("ultrawork fix the bug")).toBe(true);
 		expect(detectUltrawork("ULW: ship it")).toBe(true);
-		expect(detectUltrawork("please ulw this")).toBe(true);
+		expect(detectUltrawork("  ulw fix it")).toBe(true);
+		expect(detectUltrawork("please ulw this")).toBe(false);
+		expect(detectUltrawork("这个 session 的 ultrawork 触发有问题")).toBe(false);
+		expect(detectUltrawork("ultrawork-mode-reconcile-plan.md")).toBe(false);
 	});
 
 	test("ignores code, slash commands, and skill names", () => {
