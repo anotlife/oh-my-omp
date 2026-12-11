@@ -12,6 +12,19 @@ export type ModeState = {
 	planFile?: string;
 };
 
+export type SessionModeState = {
+	plan?: { status: ModeStatus; planFilePath?: string };
+	vibe?: { status: ModeStatus };
+	goal?: { status: ModeStatus; objective?: string; tokenBudget?: number };
+	loop?: { status: ModeStatus };
+};
+
+export type ModeChangedEvent = {
+	type: "mode_changed";
+	previous: SessionModeState;
+	state: SessionModeState;
+};
+
 export type ModeRequest =
 	| { mode: "plan" | "vibe"; action: "enter" | "exit" }
 	| { mode: "goal"; action: "enter"; objective: string; tokenBudget?: number }
@@ -75,6 +88,8 @@ export interface HookApi {
 		event: "session_start" | "session_clear" | "session_shutdown",
 		handler: (event: unknown, ctx: HookContext) => CommandResult,
 	): void;
+	on(event: "mode_changed", handler: (event: ModeChangedEvent, ctx: HookContext) => CommandResult): void;
+	on(event: "session_compact", handler: (event: unknown, ctx: HookContext) => CommandResult): void;
 	appendEntry(type: string, data?: unknown): void;
 	sendUserMessage(content: string, options?: unknown): Promise<void>;
 }

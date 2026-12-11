@@ -49,12 +49,13 @@ Manual install target:
 | `/ulw on` | Activates without a task |
 | `/ulw run <task>` | Activates and sends the task |
 | `/ulw status` | Shows ultrawork/plan/goal/loop state |
-| `/ulw off` | Deactivates and exits plan mode only if this hook entered it |
+| `/ulw off` | Deactivates and exits the live plan mode |
 
-While active, the policy is injected once per session: on the activating turn
-it is appended to the system prompt (authoritative), and it is stored as a
-hidden custom message so later turns do not re-pay the 22 KB prompt. State is persisted as a
-`custom` session entry (`oh-my-omp.ultrawork`) and restored on session start.
+While active, the policy is appended to the system prompt on every request, so
+compaction and restarts cannot silently drop it. A hidden custom message is
+written once per process as the durable record. State is persisted as a
+`custom` session entry (`oh-my-omp.ultrawork`) and restored lazily from session
+history if the process starts before the entry is visible.
 
 Plan mode is read-only by design. After the plan is approved, the policy asks
 the agent to register/continue the goal with OMP's `goal` tool and execute in

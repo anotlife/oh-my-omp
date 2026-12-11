@@ -40,7 +40,12 @@ export default function ultrawork(pi: HookApi) {
 	}
 
 	function readState(ctx: HookContext): UltraworkState {
-		return states.get(sessionId(ctx)) ?? { ...INACTIVE };
+		const id = sessionId(ctx);
+		const cached = states.get(id);
+		if (cached) return cached;
+		const restored = restoreState(ctx.sessionManager?.getEntries?.());
+		if (restored.active || restored.enteredPlan) states.set(id, restored);
+		return restored;
 	}
 
 	function saveState(ctx: HookContext, state: UltraworkState): void {
@@ -64,8 +69,9 @@ export default function ultrawork(pi: HookApi) {
 
 	async function activate(ctx: HookContext): Promise<void> {
 		const current = readState(ctx);
-		const plan = current.enteredPlan ? { ok: true, entered: true } : await enterPlan(ctx);
-		const enteredPlan = current.enteredPlan || plan.entered;
+		const liveActive = ctx.sessionModes?.getState?.()?.plan?.status === "active";
+		const plan = liveActive ? { ok: true, entered: true } : await enterPlan(ctx);
+		const enteredPlan = liveActive || plan.entered;
 		saveState(ctx, { active: true, enteredPlan, injected: current.active ? current.injected : false });
 		if (plan.message) ctx.ui?.notify?.(plan.message, "warning");
 	}
@@ -95,7 +101,8 @@ export default function ultrawork(pi: HookApi) {
 
 			if (command.kind === "off") {
 				const state = readState(ctx);
-				if (state.enteredPlan && ctx.sessionModes?.set && ctx.sessionModes.getState?.()?.plan?.status === "active") {
+				const livePlan = ctx.sessionModes?.getState?.()?.plan?.status === "active";
+				if (state.active && livePlan && ctx.sessionModes?.set) {
 					await ctx.sessionModes.set({ mode: "plan", action: "exit" });
 				}
 				saveState(ctx, { active: false, enteredPlan: false, injected: false });
@@ -120,25 +127,43 @@ export default function ultrawork(pi: HookApi) {
 	pi.on("before_agent_start", async (event, ctx) => {
 		if (debug) console.error(`[oh-my-omp] before_agent_start sub=${isSubagentContext(ctx)} hit=${detectUltrawork(event.prompt)} active=${readState(ctx).active} prompt=${JSON.stringify(event.prompt.slice(0, 60))}`);
 		if (isSubagentContext(ctx)) return;
-		if (!readState(ctx).active) {
+		const state = readState(ctx);
+		if (!state.active) {
 			if (!detectUltrawork(event.prompt)) return;
 			await activate(ctx);
 		}
-		if (!claimInjection(ctx)) return;
+		const first = claimInjection(ctx);
 		return {
 			systemPrompt: [...event.systemPrompt, policy],
-			message: {
-				customType: POLICY_TYPE,
-				content: policy,
-				display: false,
-				attribution: "oh-my-omp",
-				excludeFromContext: false,
-			},
+			...(first
+				? {
+						message: {
+							customType: POLICY_TYPE,
+							content: policy,
+							display: false,
+							attribution: "oh-my-omp",
+							excludeFromContext: false,
+						},
+					}
+				: {}),
 		};
 	});
 
 	pi.on("session_start", async (_event, ctx) => {
-		states.set(sessionId(ctx), restoreState(ctx.sessionManager?.getEntries?.()));
+		const restored = restoreState(ctx.sessionManager?.getEntries?.());
+		states.set(sessionId(ctx), { ...restored, injected: false });
+	});
+
+	pi.on("mode_changed", async (event, ctx) => {
+		const state = readState(ctx);
+		if (!state.active) return;
+		const live = event.state?.plan?.status === "active";
+		if (state.enteredPlan !== live) saveState(ctx, { ...state, enteredPlan: live });
+	});
+
+	pi.on("session_compact", async (_event, ctx) => {
+		const state = readState(ctx);
+		if (state.active && state.injected) saveState(ctx, { ...state, injected: false });
 	});
 
 	pi.on("session_clear", async (_event, ctx) => {

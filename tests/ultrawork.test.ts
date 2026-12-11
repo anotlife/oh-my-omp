@@ -44,9 +44,12 @@ class FakePi {
 	}
 }
 
-function fakeContext(overrides: Partial<HookContext> = {}): HookContext & { modeCalls: ModeRequest[] } {
+function fakeContext(
+	overrides: Partial<HookContext> = {},
+	livePlan: "active" | "inactive" = "inactive",
+): HookContext & { modeCalls: ModeRequest[]; setLivePlan: (next: "active" | "inactive") => void } {
 	const modeCalls: ModeRequest[] = [];
-	let plan: "active" | "inactive" = "inactive";
+	let plan: "active" | "inactive" = livePlan;
 	const ctx = {
 		agent: { kind: "main" },
 		sessionManager: {
@@ -64,7 +67,7 @@ function fakeContext(overrides: Partial<HookContext> = {}): HookContext & { mode
 		ui: { notify: () => {} },
 		...overrides,
 	};
-	return Object.assign(ctx, { modeCalls });
+	return Object.assign(ctx, { modeCalls, setLivePlan: (next: "active" | "inactive") => { plan = next; } });
 }
 
 describe("detector", () => {
@@ -136,7 +139,10 @@ describe("hook", () => {
 
 		await pi.emit("input", { text: "ulw fix it again" } satisfies InputEvent, ctx);
 		const [duplicate] = await pi.emit("before_agent_start", { prompt: "fix it again", systemPrompt: [] }, ctx);
-		expect(duplicate).toBeUndefined();
+		expect(duplicate).toMatchObject({
+			systemPrompt: expect.arrayContaining([expect.stringContaining("ULTRAWORK MODE ENABLED")]),
+		});
+		expect(duplicate).not.toHaveProperty("message");
 	});
 
 	test("activates from the assembled prompt in print mode", async () => {
@@ -175,6 +181,87 @@ describe("hook", () => {
 
 		await command?.handler("off", ctx);
 		expect(ctx.modeCalls.at(-1)).toEqual({ mode: "plan", action: "exit" });
+	});
+
+	test("re-enters plan when stored ownership is stale", async () => {
+		const pi = new FakePi();
+		ultrawork(pi as unknown as HookApi);
+		const entries = [
+			{ type: "custom", customType: CUSTOM_TYPE, data: { active: true, enteredPlan: true, injected: true } },
+		];
+		const ctx = fakeContext({ sessionManager: { getSessionId: () => "stale", getEntries: () => entries } });
+		await pi.emit("session_start", {}, ctx);
+		await pi.emit("input", { text: "ulw continue" } satisfies InputEvent, ctx);
+		expect(ctx.modeCalls).toEqual([{ mode: "plan", action: "enter" }]);
+		expect(pi.entries.at(-1)?.data).toMatchObject({ active: true, enteredPlan: true });
+	});
+
+	test("adopts an already-active plan and off exits it", async () => {
+		const pi = new FakePi();
+		ultrawork(pi as unknown as HookApi);
+		const ctx = fakeContext({}, "active");
+		await pi.emit("input", { text: "ulw fix it" } satisfies InputEvent, ctx);
+		expect(ctx.modeCalls).toHaveLength(0);
+		expect(pi.entries.at(-1)?.data).toMatchObject({ active: true, enteredPlan: true });
+		await pi.commands.get("ulw")?.handler("off", ctx);
+		expect(ctx.modeCalls).toEqual([{ mode: "plan", action: "exit" }]);
+	});
+
+	test("lazily restores entries when session_start never ran", async () => {
+		const pi = new FakePi();
+		ultrawork(pi as unknown as HookApi);
+		const entries = [
+			{ type: "custom", customType: CUSTOM_TYPE, data: { active: true, enteredPlan: true, injected: true } },
+		];
+		const notices: string[] = [];
+		const ctx = fakeContext(
+			{
+				sessionManager: { getSessionId: () => "lazy", getEntries: () => entries },
+				ui: { notify: (message) => notices.push(message) },
+			},
+			"active",
+		);
+		await pi.commands.get("ulw")?.handler("status", ctx);
+		expect(notices.at(-1)).toContain("ultrawork=on");
+		await pi.emit("input", { text: "ulw fix it" } satisfies InputEvent, ctx);
+		expect(ctx.modeCalls).toHaveLength(0);
+	});
+
+	test("mode_changed clears plan ownership", async () => {
+		const pi = new FakePi();
+		ultrawork(pi as unknown as HookApi);
+		const ctx = fakeContext();
+		await pi.emit("input", { text: "ulw fix it" } satisfies InputEvent, ctx);
+		expect(pi.entries.at(-1)?.data).toMatchObject({ enteredPlan: true });
+		ctx.setLivePlan("inactive");
+		await pi.emit("mode_changed", { type: "mode_changed", previous: {}, state: { plan: { status: "inactive" } } }, ctx);
+		expect(pi.entries.at(-1)?.data).toMatchObject({ enteredPlan: false });
+		await pi.emit("input", { text: "ulw fix it again" } satisfies InputEvent, ctx);
+		expect(ctx.modeCalls).toHaveLength(2);
+	});
+
+	test("re-injects the policy message after compaction", async () => {
+		const pi = new FakePi();
+		ultrawork(pi as unknown as HookApi);
+		const ctx = fakeContext();
+		await pi.emit("input", { text: "ulw fix it" } satisfies InputEvent, ctx);
+		const [first] = await pi.emit("before_agent_start", { prompt: "fix it", systemPrompt: [] }, ctx);
+		expect(first).toMatchObject({ message: { customType: POLICY_TYPE } });
+		await pi.emit("session_compact", {}, ctx);
+		const [after] = await pi.emit("before_agent_start", { prompt: "fix it", systemPrompt: [] }, ctx);
+		expect(after).toMatchObject({ message: { customType: POLICY_TYPE } });
+	});
+
+	test("session_start resets injected so the policy message is re-sent", async () => {
+		const pi = new FakePi();
+		ultrawork(pi as unknown as HookApi);
+		const entries = [
+			{ type: "custom", customType: CUSTOM_TYPE, data: { active: true, enteredPlan: true, injected: true } },
+		];
+		const ctx = fakeContext({ sessionManager: { getSessionId: () => "restart", getEntries: () => entries } });
+		await pi.emit("session_start", {}, ctx);
+		const [result] = await pi.emit("before_agent_start", { prompt: "next", systemPrompt: [] }, ctx);
+		expect(result).toMatchObject({ message: { customType: POLICY_TYPE } });
 	});
 
 	test("restores active state from session entries", async () => {
