@@ -1,15 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ultrawork from "../src/oh-my-omp.ts";
-import {
-	CUSTOM_TYPE,
-	POLICY_TYPE,
-	detectUltrawork,
-	parseCommand,
-	restoreState,
-	stripKeyword,
-} from "../src/oh-my-omp/lib.ts";
-import type { HookApi, HookContext, InputEvent, ModeRequest } from "../src/oh-my-omp/types.ts";
+import { CUSTOM_TYPE, POLICY_TYPE, parseCommand, restoreState } from "../src/oh-my-omp/lib.ts";
+import type { HookApi, HookContext, ModeRequest } from "../src/oh-my-omp/types.ts";
 
 type Handler = (event: unknown, ctx: HookContext) => unknown;
 
@@ -70,29 +63,6 @@ function fakeContext(
 	return Object.assign(ctx, { modeCalls, setLivePlan: (next: "active" | "inactive") => { plan = next; } });
 }
 
-describe("detector", () => {
-	test("matches only a leading keyword", () => {
-		expect(detectUltrawork("ultrawork fix the bug")).toBe(true);
-		expect(detectUltrawork("ULW: ship it")).toBe(true);
-		expect(detectUltrawork("  ulw fix it")).toBe(true);
-		expect(detectUltrawork("please ulw this")).toBe(false);
-		expect(detectUltrawork("这个 session 的 ultrawork 触发有问题")).toBe(false);
-		expect(detectUltrawork("ultrawork-mode-reconcile-plan.md")).toBe(false);
-	});
-
-	test("ignores code, slash commands, and skill names", () => {
-		expect(detectUltrawork("`ulw`")).toBe(false);
-		expect(detectUltrawork("```\nulw\n```")).toBe(false);
-		expect(detectUltrawork("/ulw on")).toBe(false);
-		expect(detectUltrawork("ulw-plan")).toBe(false);
-	});
-
-	test("strips only the trigger", () => {
-		expect(stripKeyword("ultrawork fix the bug")).toBe("fix the bug");
-		expect(stripKeyword("ulw")).toBe("");
-	});
-});
-
 describe("command parsing", () => {
 	test("parses status by default", () => {
 		expect(parseCommand("")).toEqual({ kind: "status" });
@@ -123,13 +93,13 @@ describe("state restore", () => {
 });
 
 describe("hook", () => {
-	test("keyword activates plan mode, injects policy once, and strips the trigger", async () => {
+	test("command activates plan mode and injects policy once", async () => {
 		const pi = new FakePi();
 		ultrawork(pi as unknown as HookApi);
 		const ctx = fakeContext();
+		const command = pi.commands.get("ulw");
 
-		const [result] = await pi.emit("input", { text: "ultrawork fix the bug" } satisfies InputEvent, ctx);
-		expect(result).toEqual({ text: "fix the bug" });
+		await command?.handler("on", ctx);
 		expect(ctx.modeCalls).toEqual([{ mode: "plan", action: "enter" }]);
 		expect(pi.entries.at(-1)?.data).toEqual({ active: true, enteredPlan: true, injected: false });
 
@@ -140,7 +110,6 @@ describe("hook", () => {
 		});
 		expect(pi.entries.at(-1)?.data).toEqual({ active: true, enteredPlan: true, injected: true });
 
-		await pi.emit("input", { text: "ulw fix it again" } satisfies InputEvent, ctx);
 		const [duplicate] = await pi.emit("before_agent_start", { prompt: "fix it again", systemPrompt: [] }, ctx);
 		expect(duplicate).toMatchObject({
 			systemPrompt: expect.arrayContaining([expect.stringContaining("ULTRAWORK MODE ENABLED")]),
@@ -148,24 +117,27 @@ describe("hook", () => {
 		expect(duplicate).not.toHaveProperty("message");
 	});
 
-	test("activates from the assembled prompt in print mode", async () => {
+	test("prompt text never activates", async () => {
 		const pi = new FakePi();
 		ultrawork(pi as unknown as HookApi);
 		const ctx = fakeContext({ sessionModes: undefined });
+		expect(pi.handlers.get("input")).toBeUndefined();
 		const [result] = await pi.emit(
 			"before_agent_start",
 			{ prompt: "ultrawork fix the bug", systemPrompt: [] },
 			ctx,
 		);
-		expect(result).toMatchObject({ message: { customType: POLICY_TYPE } });
-		expect(pi.entries.at(-1)?.data).toEqual({ active: true, enteredPlan: false, injected: true });
+		expect(result).toBeUndefined();
+		expect(pi.entries).toHaveLength(0);
+		expect(ctx.modeCalls).toHaveLength(0);
 	});
 
 	test("ignores subagents", async () => {
 		const pi = new FakePi();
 		ultrawork(pi as unknown as HookApi);
 		const ctx = fakeContext({ agent: { kind: "sub" } });
-		expect(await pi.emit("input", { text: "ultrawork fix" } satisfies InputEvent, ctx)).toEqual([undefined]);
+		const [result] = await pi.emit("before_agent_start", { prompt: "ultrawork fix", systemPrompt: [] }, ctx);
+		expect(result).toBeUndefined();
 		expect(ctx.modeCalls).toHaveLength(0);
 	});
 
@@ -194,7 +166,7 @@ describe("hook", () => {
 		];
 		const ctx = fakeContext({ sessionManager: { getSessionId: () => "stale", getEntries: () => entries } });
 		await pi.emit("session_start", {}, ctx);
-		await pi.emit("input", { text: "ulw continue" } satisfies InputEvent, ctx);
+		await pi.commands.get("ulw")?.handler("on", ctx);
 		expect(ctx.modeCalls).toEqual([{ mode: "plan", action: "enter" }]);
 		expect(pi.entries.at(-1)?.data).toMatchObject({ active: true, enteredPlan: true });
 	});
@@ -203,7 +175,7 @@ describe("hook", () => {
 		const pi = new FakePi();
 		ultrawork(pi as unknown as HookApi);
 		const ctx = fakeContext({}, "active");
-		await pi.emit("input", { text: "ulw fix it" } satisfies InputEvent, ctx);
+		await pi.commands.get("ulw")?.handler("on", ctx);
 		expect(ctx.modeCalls).toHaveLength(0);
 		expect(pi.entries.at(-1)?.data).toMatchObject({ active: true, enteredPlan: true });
 		await pi.commands.get("ulw")?.handler("off", ctx);
@@ -226,7 +198,10 @@ describe("hook", () => {
 		);
 		await pi.commands.get("ulw")?.handler("status", ctx);
 		expect(notices.at(-1)).toContain("ultrawork=on");
-		await pi.emit("input", { text: "ulw fix it" } satisfies InputEvent, ctx);
+		const [result] = await pi.emit("before_agent_start", { prompt: "next", systemPrompt: [] }, ctx);
+		expect(result).toMatchObject({
+			systemPrompt: expect.arrayContaining([expect.stringContaining("ULTRAWORK MODE ENABLED")]),
+		});
 		expect(ctx.modeCalls).toHaveLength(0);
 	});
 
@@ -234,12 +209,12 @@ describe("hook", () => {
 		const pi = new FakePi();
 		ultrawork(pi as unknown as HookApi);
 		const ctx = fakeContext();
-		await pi.emit("input", { text: "ulw fix it" } satisfies InputEvent, ctx);
+		await pi.commands.get("ulw")?.handler("on", ctx);
 		expect(pi.entries.at(-1)?.data).toMatchObject({ enteredPlan: true });
 		ctx.setLivePlan("inactive");
 		await pi.emit("mode_changed", { type: "mode_changed", previous: {}, state: { plan: { status: "inactive" } } }, ctx);
 		expect(pi.entries.at(-1)?.data).toMatchObject({ enteredPlan: false });
-		await pi.emit("input", { text: "ulw fix it again" } satisfies InputEvent, ctx);
+		await pi.commands.get("ulw")?.handler("on", ctx);
 		expect(ctx.modeCalls).toHaveLength(2);
 	});
 
@@ -247,7 +222,7 @@ describe("hook", () => {
 		const pi = new FakePi();
 		ultrawork(pi as unknown as HookApi);
 		const ctx = fakeContext();
-		await pi.emit("input", { text: "ulw fix it" } satisfies InputEvent, ctx);
+		await pi.commands.get("ulw")?.handler("on", ctx);
 		const [first] = await pi.emit("before_agent_start", { prompt: "fix it", systemPrompt: [] }, ctx);
 		expect(first).toMatchObject({ message: { customType: POLICY_TYPE } });
 		await pi.emit("session_compact", {}, ctx);

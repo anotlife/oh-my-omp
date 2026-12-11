@@ -4,11 +4,9 @@ import {
 	CUSTOM_TYPE,
 	INACTIVE,
 	POLICY_TYPE,
-	detectUltrawork,
 	isSubagentContext,
 	parseCommand,
 	restoreState,
-	stripKeyword,
 	type UltraworkState,
 } from "./oh-my-omp/lib.ts";
 import type { HookApi, HookContext, ModeResult } from "./oh-my-omp/types.ts";
@@ -115,23 +113,12 @@ export default function ultrawork(pi: HookApi) {
 		},
 	});
 
-	pi.on("input", async (event, ctx) => {
-		if (isSubagentContext(ctx)) return;
-		if (!detectUltrawork(event.text)) return;
-		await activate(ctx);
-		const task = stripKeyword(event.text);
-		return { text: task || "Begin ultrawork planning for the current request." };
-	});
-
-	// `input` covers the TUI; print/RPC sessions only see the assembled prompt.
+	// Commands are the only activation path. Every active request gets the policy.
 	pi.on("before_agent_start", async (event, ctx) => {
-		if (debug) console.error(`[oh-my-omp] before_agent_start sub=${isSubagentContext(ctx)} hit=${detectUltrawork(event.prompt)} active=${readState(ctx).active} prompt=${JSON.stringify(event.prompt.slice(0, 60))}`);
+		if (debug) console.error(`[oh-my-omp] before_agent_start sub=${isSubagentContext(ctx)} active=${readState(ctx).active}`);
 		if (isSubagentContext(ctx)) return;
 		const state = readState(ctx);
-		if (!state.active) {
-			if (!detectUltrawork(event.prompt)) return;
-			await activate(ctx);
-		}
+		if (!state.active) return;
 		const first = claimInjection(ctx);
 		return {
 			systemPrompt: [...event.systemPrompt, policy],

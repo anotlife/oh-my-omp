@@ -3,13 +3,6 @@
 export const CUSTOM_TYPE = "oh-my-omp.ultrawork";
 export const POLICY_TYPE = "oh-my-omp.ultrawork.policy";
 
-/** Prefix-only trigger; `ulw-plan`/`ultrawork-mode` are names, and prose mentions must not activate. */
-export const ULTRAWORK_PATTERN = /^\s*(?:ultrawork|ulw)(?!-[\w])\b/i;
-
-const CODE_BLOCK_PATTERN = /```[\s\S]*?```/g;
-const INLINE_CODE_PATTERN = /`[^`]+`/g;
-const SLASH_COMMAND_PATTERN = /^\s*\/[a-zA-Z][\w-]*(?:\s|$)/;
-
 export type UltraworkState = {
 	active: boolean;
 	enteredPlan: boolean;
@@ -29,25 +22,6 @@ export type EntryLike = {
 };
 
 export const INACTIVE: UltraworkState = { active: false, enteredPlan: false, injected: false };
-
-export function stripCode(text: string): string {
-	return text.replace(CODE_BLOCK_PATTERN, "").replace(INLINE_CODE_PATTERN, "");
-}
-
-export function isSlashCommand(text: string): boolean {
-	return SLASH_COMMAND_PATTERN.test(text);
-}
-
-/** True only for real prompt text, matching omo's detector exclusions. */
-export function detectUltrawork(text: string): boolean {
-	if (isSlashCommand(text)) return false;
-	return ULTRAWORK_PATTERN.test(stripCode(text));
-}
-
-/** Remove the first keyword occurrence and trim the remaining task text. */
-export function stripKeyword(text: string): string {
-	return text.replace(ULTRAWORK_PATTERN, "").replace(/\s+/g, " ").trim();
-}
 
 export function parseCommand(raw: string): UltraworkCommand {
 	const args = raw.trim();

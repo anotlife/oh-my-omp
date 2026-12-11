@@ -7,7 +7,6 @@ tools, plan/goal modes, and extension API.
 
 Included:
 
-- prefix trigger: a message starting with `ultrawork` / `ulw`
 - `/ulw on|off|status|run <task>`
 - automatic entry into OMP plan mode (interactive TUI)
 - session-persistent state across resume, branch, and compaction
@@ -45,11 +44,14 @@ Manual install target:
 
 | Input | Effect |
 |---|---|
-| `ultrawork <task>` / `ulw <task>` (message must start with the keyword) | Activates ultrawork, enters plan mode, strips the keyword, sends `<task>` |
 | `/ulw on` | Activates without a task |
 | `/ulw run <task>` | Activates and sends the task |
 | `/ulw status` | Shows ultrawork/plan/goal/loop state |
 | `/ulw off` | Deactivates and exits the live plan mode |
+
+Activation is command-only; prompt text is never scanned, so mentioning
+"ultrawork" or "ulw" cannot activate anything. `/ulw` needs the interactive
+TUI (print/RPC sessions have no command surface and stay inactive).
 
 While active, the policy is appended to the system prompt on every request, so
 compaction and restarts cannot silently drop it. A hidden custom message is
